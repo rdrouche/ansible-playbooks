@@ -1,0 +1,30 @@
+---
+  - name: Reboot if uptime more 13 days
+    hosts: all
+
+    tasks:
+      - name: Get uptime in PowerShell And Reboot if need
+        ansible.windows.win_shell: |
+            $uptime = (get-date) - (gcim Win32_OperatingSystem).LastBootUpTime
+            $uptimeJson = $uptime | ConvertTo-Json
+            Write-Output $uptimeJson
+        register: resultps
+      
+      - name: Process output
+        set_fact:
+          uptime: "{{ resultps.stdout  | from_json }}"
+
+      - name: Show Uptime
+        debug:
+          msg: Uptime is {{ uptime.Days }}
+      
+      - name: Need Reboot Debug
+        debug:
+          msg: Computer need reboot
+        when: (uptime.Days > 13)
+      
+      - name: Reboot computer
+        ansible.windows.win_reboot:
+          msg: Reboot by ansible because uptime is more 13 days
+          reboot_timeout: 600
+        when: (uptime.Days > 13)

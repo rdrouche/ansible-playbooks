@@ -1,0 +1,259 @@
+---
+# =============================================================================
+# Playbook : Gestion des utilisateurs Linux (Debian / Ubuntu)
+# =============================================================================
+#
+# Les utilisateurs sont déclarés dans les fichiers de variables Ansible,
+# pas dans ce playbook. Trois niveaux sont fusionnés automatiquement :
+#
+#   group_vars/all.yml                → tous les serveurs de l'inventaire
+#   group_vars/<groupe>.yml           → tous les serveurs d'un groupe
+#   host_vars/<hostname>.yml          → un serveur spécifique uniquement
+#
+# Variables attendues :
+#   users_common   → utilisateurs communs  (group_vars/all.yml ou group_vars/<groupe>.yml)
+#   users_specific → utilisateurs propres  (host_vars/<hostname>.yml)
+#
+# Le playbook fusionne les deux listes ; en cas de même login,
+# la définition de host_vars prend la priorité sur group_vars.
+#
+# Lancer le playbook :
+#   ansible-playbook -i inventory.ini manage_users.yml
+#
+# Cibler un groupe ou un hôte :
+#   ansible-playbook -i inventory.ini manage_users.yml --limit debian_servers
+#   ansible-playbook -i inventory.ini manage_users.yml --limit debian01
+# =============================================================================
+
+- name: Gestion des utilisateurs Linux (Debian / Ubuntu)
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    # Valeurs par défaut vides — surchargées par group_vars / host_vars
+    users_common: []
+    users_specific: []
+
+  pre_tasks:
+
+    # ── Fusion des deux listes ────────────────────────────────────────
+    # users_specific (host_vars) prend la priorité sur users_common
+    # (group_vars) en cas de même nom d'utilisateur.
+    - name: "INIT | Fusionner users_common + users_specific"
+      ansible.builtin.set_fact:
+        users_to_manage: >-
+          {{
+            (users_common + users_specific)
+            | unique(attribute='name')
+          }}
+
+    - name: "INIT | Utilisateurs qui seront traités sur {{ inventory_hostname }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ users_to_manage | length }} utilisateur(s) :
+          {{ users_to_manage
+             | map(attribute='name')
+             | zip(users_to_manage | map(attribute='action'))
+             | list
+             | map('join', ' → ')
+             | join(' | ') }}
+      when: users_to_manage | length > 0
+
+    - name: "INIT | Aucun utilisateur déclaré pour {{ inventory_hostname }}"
+      ansible.builtin.debug:
+        msg: "Rien à faire. Vérifiez group_vars/ et host_vars/."
+      when: users_to_manage | length == 0
+
+    # ── Vérification OS supporté ──────────────────────────────────────
+    - name: Vérifier que l'OS est Debian ou Ubuntu
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: >
+          Ce playbook est conçu pour Debian/Ubuntu.
+          OS détecté : {{ ansible_distribution }} {{ ansible_distribution_version }}
+        success_msg: "OS supporté : {{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+    # ── Installation de sudo sur Debian (absent par défaut) ──────────
+    - name: "[Debian] S'assurer que sudo est installé"
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+        update_cache: false
+      when: ansible_distribution == "Debian"
+
+  # ════════════════════════════════════════════════════════════════════
+  tasks:
+
+    # ────────────────────────────────────────────────────────────────
+    # BLOC : CRÉATION
+    # ────────────────────────────────────────────────────────────────
+    - name: "CREATE | Créer le compte utilisateur"
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        comment: "{{ item.comment | default(item.name) }}"
+        shell: "{{ item.shell | default('/bin/bash') }}"
+        groups: "{{ item.groups | default([]) }}"
+        append: true
+        create_home: true
+        state: present
+      loop: "{{ users_to_manage }}"
+      when: item.action == "create"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "CREATE | Déployer la/les clé(s) SSH autorisée(s)"
+      ansible.posix.authorized_key:
+        user: "{{ item.name }}"
+        key: >-
+          {{ item.ssh_key
+             if item.ssh_key is string
+             else item.ssh_key | join('\n') }}
+        exclusive: true
+        state: present
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "create"
+        - item.ssh_key is defined
+        - item.ssh_key | length > 0
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "CREATE | Désactiver l'authentification par mot de passe (lock)"
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        password: "!"
+        password_lock: true
+      loop: "{{ users_to_manage }}"
+      when: item.action == "create"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "CREATE | Configurer sudo sans mot de passe"
+      ansible.builtin.template:
+        src: sudoers_user.j2
+        dest: "/etc/sudoers.d/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "visudo -cf %s"
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "create"
+        - item.sudo | default(false) | bool
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "CREATE | Supprimer le fichier sudoers si sudo=false"
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/{{ item.name }}"
+        state: absent
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "create"
+        - not (item.sudo | default(false) | bool)
+      loop_control:
+        label: "{{ item.name }}"
+
+    # ────────────────────────────────────────────────────────────────
+    # BLOC : MODIFICATION
+    # ────────────────────────────────────────────────────────────────
+    - name: "MODIFY | Mettre à jour les propriétés du compte"
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        comment: "{{ item.comment | default(omit) }}"
+        shell: "{{ item.shell | default(omit) }}"
+        groups: "{{ item.groups | default(omit) }}"
+        append: true
+        state: present
+      loop: "{{ users_to_manage }}"
+      when: item.action == "modify"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "MODIFY | Mettre à jour la/les clé(s) SSH"
+      ansible.posix.authorized_key:
+        user: "{{ item.name }}"
+        key: >-
+          {{ item.ssh_key
+             if item.ssh_key is string
+             else item.ssh_key | join('\n') }}
+        exclusive: true
+        state: present
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "modify"
+        - item.ssh_key is defined
+        - item.ssh_key | length > 0
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "MODIFY | Activer sudo sans mot de passe"
+      ansible.builtin.template:
+        src: sudoers_user.j2
+        dest: "/etc/sudoers.d/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "visudo -cf %s"
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "modify"
+        - item.sudo is defined
+        - item.sudo | bool
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "MODIFY | Révoquer sudo (sudo=false)"
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/{{ item.name }}"
+        state: absent
+      loop: "{{ users_to_manage }}"
+      when:
+        - item.action == "modify"
+        - item.sudo is defined
+        - not (item.sudo | bool)
+      loop_control:
+        label: "{{ item.name }}"
+
+    # ────────────────────────────────────────────────────────────────
+    # BLOC : SUPPRESSION
+    # ────────────────────────────────────────────────────────────────
+    - name: "DELETE | Supprimer le compte et le répertoire home"
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        state: absent
+        remove: true
+        force: true
+      loop: "{{ users_to_manage }}"
+      when: item.action == "delete"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "DELETE | Supprimer la règle sudoers associée"
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/{{ item.name }}"
+        state: absent
+      loop: "{{ users_to_manage }}"
+      when: item.action == "delete"
+      loop_control:
+        label: "{{ item.name }}"
+
+  # ════════════════════════════════════════════════════════════════════
+  post_tasks:
+
+    - name: "RAPPORT | Résumé des actions effectuées"
+      ansible.builtin.debug:
+        msg: >-
+          [{{ item.action | upper }}] {{ item.name }}
+          {% if item.action != 'delete' %}
+          | SSH: {{ 'oui' if (item.ssh_key is defined and item.ssh_key | length > 0) else 'non modifiée' }}
+          | sudo: {{ 'oui (sans MDP)' if (item.sudo | default(false) | bool) else 'non' }}
+          {% else %}
+          → compte et home supprimés
+          {% endif %}
+      loop: "{{ users_to_manage }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: users_to_manage | length > 0

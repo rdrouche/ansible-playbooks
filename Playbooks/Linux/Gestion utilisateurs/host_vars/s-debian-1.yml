@@ -1,0 +1,21 @@
+---
+# =============================================================================
+# host_vars/s-debian-1.yml
+# Utilisateurs spécifiques au serveur s-debian-1 UNIQUEMENT
+# =============================================================================
+# Ces entrées s'ajoutent à users_common (group_vars).
+# En cas de même nom d'utilisateur, cette définition prend la priorité.
+
+users_specific:
+
+  # Développeur ayant accès uniquement à ce serveur
+  - name: alice
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleAlice alice@laptop"
+    sudo: false
+    comment: "Alice Martin – dev"
+    shell: /bin/bash
+
+  # Compte à supprimer uniquement sur s-debian-1
+  - name: olddev
+    action: delete

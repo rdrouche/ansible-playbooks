@@ -1,0 +1,31 @@
+---
+# =============================================================================
+# group_vars/ubuntu_servers.yml
+# Utilisateurs déployés sur tous les serveurs du groupe [ubuntu_servers]
+# =============================================================================
+
+users_common:
+
+  - name: ansible_svc
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleAnsible ansible-service@infra"
+    sudo: true
+    comment: "Compte de service Ansible"
+    shell: /bin/bash
+
+  - name: sysadmin
+    action: create
+    ssh_key:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle1 sysadmin@poste1"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle2 sysadmin@poste2"
+    sudo: true
+    comment: "Administrateur système"
+    shell: /bin/bash
+
+  # Compte spécifique aux serveurs Ubuntu
+  - name: ubuntu_ops
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleUbuntuOps ops@ubuntu"
+    sudo: false
+    comment: "Opérateur Ubuntu"
+    shell: /bin/bash

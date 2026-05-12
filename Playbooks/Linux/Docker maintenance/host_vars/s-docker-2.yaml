@@ -1,0 +1,26 @@
+# Nommer le fichier en utilisant le meme nom que dans le fichier d inventaire
+
+# Stacks standands
+docker_stacks:
+  - path: /containers/vaultwarden
+  - path: /containers/fossflow
+
+# Stacks avec traitement spécial (ordre garanti, avant les autres)
+docker_stacks_priority:
+  # Maintenance du stack Guacamole avec 30 secondes de pause et le nettoyage des enregistrements
+  # quand le stack est down
+  - path: /containers/guacamole
+    extra_sleep: 30
+    post_down_cmds:
+      - "find /containers/guacamole/guacd_drive/ -maxdepth 20 -type f -mtime +30"
+      - "find /containers/guacamole/records/ -type f -name \"recording\" -mtime +30 -delete"
+      - "find /containers/guacamole/records/ -type d -empty -delete"
+
+  # Maintenance du stack Jitsi avec 60 secondes de pause et demarrage des differents service
+  # faisait appel a plusieurs fichier compose.
+  - path: /containers/jitsi
+    extra_sleep: 60
+    compose_files:
+      - docker-compose.yml
+      - etherpad.yml
+      - whiteboard.yml

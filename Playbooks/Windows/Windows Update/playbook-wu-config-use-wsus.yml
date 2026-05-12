@@ -1,0 +1,57 @@
+---
+- name: Windows Update Config for Use WSUS
+  hosts: all
+  vars:
+    wsus_server: fqdn-wsus-server
+    wsus_AcceptTrustedPublisherCerts: 1
+    wsus_AllowMUUpdateService: 1
+    wsus_AUOptions: 3
+    wsus_NoAutoRebootWithLoggedOnUsers: 1
+    wsus_NoAutoUpdate: 0
+    wsus_ScheduledInstallDay: 0
+    wsus_ScheduledInstallEveryWeek: 1
+    wsus_ScheduledInstallTime: 3
+    wsus_UseWUServer: 1
+
+
+  tasks:
+
+    - name: WUServer config
+      win_regedit:
+        key: HKLM:\Software\Policies\Microsoft\Windows\WindowsUpdate
+        value: WUServer
+        data: "http://{{ wsus_server }}:8530"
+        datatype: string
+
+    - name: WUStatusServer config
+      win_regedit:
+        key: HKLM:\Software\Policies\Microsoft\Windows\WindowsUpdate
+        value: WUServer
+        data: "http://{{ wsus_server }}:8530"
+        datatype: string
+
+    - name: AcceptTrustedPublisherCerts config
+      win_regedit:
+        key: HKLM:\Software\Policies\Microsoft\Windows\WindowsUpdate
+        value: AcceptTrustedPublisherCerts
+        data: "{{ wsus_AcceptTrustedPublisherCerts }}"
+        datatype: dword
+
+    - name: Configure Automatic updates
+      win_regedit:
+        key: HKLM:\Software\Policies\Microsoft\Windows\WindowsUpdate\AU
+        value: "{{ item.v }}"
+        data: "{{ item.d }}"
+        datatype: dword
+      with_items:
+        - { v: AllowMUUpdateService, d: "{{ wsus_AllowMUUpdateService }}" }
+        - { v: AUOptions, d: "{{ wsus_AUOptions }}" }
+        - { v: NoAutoRebootWithLoggedOnUsers, d: "{{ wsus_NoAutoRebootWithLoggedOnUsers }}" }
+        - { v: NoAutoUpdate, d: "{{ wsus_NoAutoUpdate }}" }
+        - { v: ScheduledInstallDay, d: "{{ wsus_ScheduledInstallDay }}" }
+        - { v: ScheduledInstallEveryWeek, d: "{{ wsus_ScheduledInstallEveryWeek }}" }
+        - { v: ScheduledInstallTime, d: "{{ wsus_ScheduledInstallTime }}" }
+        - { v: UseWUServer, d: "{{ wsus_UseWUServer }}" }
+
+    - name: Register with the WSUS server
+      win_shell: 'wuauclt.exe /resetauthorization /detectnow'

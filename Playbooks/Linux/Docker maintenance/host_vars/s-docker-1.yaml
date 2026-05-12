@@ -1,0 +1,19 @@
+# Nommer le fichier en utilisant le meme nom que dans le fichier d inventaire
+
+# Stacks standands
+docker_stacks:
+  - path: /containers/excalidraw
+  - path: /containers/privatebin
+
+# Stacks avec traitement spécial (ordre garanti, avant les autres)
+docker_stacks_priority:
+  # Maintenance du stack Traefik avec 15 secondes de pause avant de passer à la suite
+  - path: /containers/traefik
+    extra_sleep: 15 
+
+  # Maintenance du stack Authentik avec 60 secondes de pause et le demarrage de deux worker
+  # le scale est base sur le nom du service
+  - path: /containers/authentik
+    extra_sleep: 60
+    compose_scale:
+      worker: 2

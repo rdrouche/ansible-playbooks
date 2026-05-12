@@ -1,0 +1,38 @@
+---
+# =============================================================================
+# group_vars/debian_servers.yml
+# Utilisateurs déployés sur tous les serveurs du groupe [debian_servers]
+# =============================================================================
+# Ces entrées s'ajoutent à celles de group_vars/all.yml.
+# En cas de conflit sur le même nom, host_vars/<hostname>.yml a la priorité.
+
+users_common:
+  # Reprendre ET étendre la liste de all.yml
+  # (Ansible concatène les listes de même nom entre group_vars si on utilise
+  #  la stratégie "combine" dans le playbook — sinon déclarer ici TOUS les
+  #  utilisateurs voulus pour ce groupe, y compris ceux de all.yml)
+
+  # Compte de service Ansible (dupliqué depuis all.yml si besoin de surcharge)
+  - name: ansible_svc
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleAnsible ansible-service@infra"
+    sudo: true
+    comment: "Compte de service Ansible"
+    shell: /bin/bash
+
+  - name: sysadmin
+    action: create
+    ssh_key:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle1 sysadmin@poste1"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle2 sysadmin@poste2"
+    sudo: true
+    comment: "Administrateur système"
+    shell: /bin/bash
+
+  # Compte spécifique aux serveurs Debian
+  - name: debian_ops
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleDebianOps ops@debian"
+    sudo: false
+    comment: "Opérateur Debian"
+    shell: /bin/bash

@@ -1,0 +1,12 @@
+---
+- name: Debian / Ubuntu mise a jour
+  hosts: all
+  become: yes
+  become_method: sudo
+  tasks:
+    - name: Recherche des mises a jour
+      apt: update_cache=yes force_apt_get=yes cache_valid_time=3600
+
+    - name: Installation des mises a jour
+      apt:
+        upgrade: yes

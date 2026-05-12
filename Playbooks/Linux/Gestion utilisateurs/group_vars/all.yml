@@ -1,0 +1,31 @@
+---
+# =============================================================================
+# group_vars/all.yml
+# Utilisateurs déployés sur TOUS les serveurs de l'inventaire
+# =============================================================================
+# Ces entrées seront fusionnées avec celles de host_vars/<hostname>.yml
+# En cas de conflit sur le même nom d'utilisateur, host_vars a la priorité.
+
+users_common:
+
+  # Compte de service Ansible (admin technique, présent partout)
+  - name: ansible_svc
+    action: create
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleAnsible ansible-service@infra"
+    sudo: true
+    comment: "Compte de service Ansible"
+    shell: /bin/bash
+
+  # Administrateur système global
+  - name: sysadmin
+    action: create
+    ssh_key:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle1 sysadmin@poste1"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCle2 sysadmin@poste2"
+    sudo: true
+    comment: "Administrateur système"
+    shell: /bin/bash
+
+  # Exemple : supprimer un ancien compte sur tous les serveurs
+  # - name: oldadmin
+  #   action: delete

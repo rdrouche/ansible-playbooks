@@ -1,0 +1,23 @@
+---
+# =============================================================================
+# host_vars/s-ubuntu-1.yml
+# Utilisateurs spécifiques au serveur s-ubuntu-1 UNIQUEMENT
+# =============================================================================
+
+users_specific:
+
+  # Administrateur applicatif propre à ce serveur
+  - name: bob
+    action: create
+    ssh_key:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleBob1 bob@workstation"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemplacezParVotreCleBob2 bob@laptop"
+    sudo: true
+    comment: "Bob Dupont – app admin"
+    shell: /bin/bash
+
+  # Modifier la clé SSH d'un compte existant sur cet hôte uniquement
+  - name: charlie
+    action: modify
+    ssh_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINouvelleCleCharlie charlie@newlaptop"
+    sudo: true

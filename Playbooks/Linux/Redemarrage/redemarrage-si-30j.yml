@@ -1,0 +1,18 @@
+---
+- name: Restart if uptime > 30 days
+  hosts: all
+  become: yes
+  become_method: sudo
+  tasks:
+    - name: Get uptime in days
+      command: awk '{print int($1/86400)}' /proc/uptime
+      register: uptime_days
+      changed_when: false
+
+    - name: Debug uptime
+      debug:
+        msg: "Uptime is {{ uptime_days.stdout }} days"
+
+    - name: Restart server if uptime > 30 days
+      reboot:
+      when: uptime_days.stdout | int > 30

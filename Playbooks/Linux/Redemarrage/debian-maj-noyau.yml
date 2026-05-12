@@ -1,0 +1,50 @@
+#
+# Playbook for reboot
+#
+---
+- name: Reboot if needed
+  hosts: all
+  become: yes
+  become_method: sudo
+  tasks:
+
+    # After check if reboot is required
+    - name: Check if reboot required
+      stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Récupérer les faits sur les paquets installés
+      package_facts:
+        manager: auto
+
+    - name: Déterminer la version numérique du dernier noyau installé
+      set_fact:
+        # On extrait uniquement le début (ex: 6.12.73) avant le tiret de révision Debian
+        latest_kernel_num: "{{ ansible_facts.packages['linux-image-amd64'][0].version | regex_search('^[0-9.]+') }}"
+
+    - name: Déterminer la version numérique du noyau actuel
+      set_fact:
+        # On extrait uniquement le début (ex: 6.12.73) avant le + ou le -
+        current_kernel_num: "{{ ansible_kernel | regex_search('^[0-9.]+') }}"
+
+    - name: Debug des versions nettoyées
+      debug:
+        msg: "Comparaison de : {{ current_kernel_num }} avec {{ latest_kernel_num }}"
+
+    - name: Reboot is required for Kernel update
+      debug:
+        msg: "Need reboot"
+      # Si la version installée est plus récente (version_compare) que l'actuelle
+      when: latest_kernel_num is version(current_kernel_num, '>')
+
+    # If needed reboot server
+    - name: Reboot
+      reboot:
+        msg: "Reboot by Ansible"
+        connect_timeout: 5
+        reboot_timeout: 600
+        pre_reboot_delay: 0
+        post_reboot_delay: 30
+        test_command: uptime
+      when: reboot_required.stat.exists == true or latest_kernel_num is version(current_kernel_num, '>')

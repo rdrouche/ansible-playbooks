@@ -1,0 +1,186 @@
+---
+- name: Maintenance Docker - Redémarrage nocturne
+  hosts: all
+  become: yes
+  vars:
+    default_extra_sleep: 5
+
+  tasks:
+
+    # ════════════════════════════════════════════════════════════
+    # AUDIT — Détection des doublons de fichiers compose
+    # ════════════════════════════════════════════════════════════
+    - name: Détecter les doublons de fichiers compose
+      ansible.builtin.find:
+        paths: "{{ item.path }}"
+        patterns:
+          - "compose.yml"
+          - "compose.yaml"
+          - "docker-compose.yml"
+          - "docker-compose.yaml"
+        depth: 1
+      loop: "{{ (docker_stacks | default([])) + (docker_stacks_priority | default([])) }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: compose_files_audit
+      changed_when: false
+
+    - name: Avertir si doublon de fichier compose détecté
+      ansible.builtin.debug:
+        msg: "⚠️  DOUBLON compose détecté dans {{ item.item.path }} : {{ item.files | map(attribute='path') | list }}"
+      loop: "{{ compose_files_audit.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+      when: item.files | length > 1
+
+    # ════════════════════════════════════════════════════════════
+    # STACKS PRIORITAIRES
+    # Traitement séquentiel garanti, options spéciales supportées :
+    #   compose_files   → multi fichiers -f f1.yml -f f2.yml
+    #   compose_scale   → --scale svc=N
+    #   post_down_cmds  → commandes shell après le down
+    #   extra_sleep     → pause après le up (défaut : default_extra_sleep)
+    # ════════════════════════════════════════════════════════════
+    - name: "PRIORITAIRE | Pull → Down → Post-cmds → Up : {{ item.path }}"
+      ansible.builtin.shell: |
+        set -e
+        cd {{ item.path }}
+
+        # ── Préfixe multi-fichiers (-f f1 -f f2 ...)
+        {% if item.compose_files is defined %}
+        FARGS="{{ item.compose_files | map('regex_replace', '^', '-f ') | join(' ') }}"
+        {% else %}
+        FARGS=""
+        {% endif %}
+
+        # ── Suffixe scale (--scale svc=N ...)
+        {% if item.compose_scale is defined %}
+        SARGS="{{ item.compose_scale | dict2items
+                  | map(attribute='key')
+                  | zip(item.compose_scale | dict2items | map(attribute='value'))
+                  | map('join', '=')
+                  | map('regex_replace', '^', '--scale ')
+                  | join(' ') }}"
+        {% else %}
+        SARGS=""
+        {% endif %}
+
+        # ── Pull
+        echo ">>> Pull : {{ item.path }}"
+        docker compose $FARGS pull
+
+        # ── Down
+        echo ">>> Down : {{ item.path }}"
+        docker compose $FARGS down -v
+
+        # ── Commandes post-down optionnelles
+        {% for cmd in item.post_down_cmds | default([]) %}
+        echo ">>> Post-down cmd : {{ cmd }}"
+        {{ cmd }}
+        {% endfor %}
+
+        sleep 1
+
+        # ── Up
+        echo ">>> Up : {{ item.path }}"
+        docker compose $FARGS up -d $SARGS
+
+        echo ">>> Pause {{ item.extra_sleep | default(default_extra_sleep) }}s"
+        sleep {{ item.extra_sleep | default(default_extra_sleep) }}
+
+      loop: "{{ docker_stacks_priority | default([]) }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    # ════════════════════════════════════════════════════════════
+    # STACKS STANDARD
+    # Seules les stacks avec des conteneurs actifs sont redémarrées
+    # ════════════════════════════════════════════════════════════
+    - name: "STANDARD | Vérifier les stacks démarrées"
+      ansible.builtin.shell: |
+        cd {{ item.path }}
+        docker compose ps -q 2>/dev/null || true
+      loop: "{{ docker_stacks | default([]) }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: stack_status
+      changed_when: false
+      failed_when: false
+
+    - name: "STANDARD | Définir les stacks actives"
+      ansible.builtin.set_fact:
+        active_stacks: >-
+          {{ stack_status.results
+             | selectattr('stdout', '!=', '')
+             | map(attribute='item')
+             | list }}
+
+    - name: "STANDARD | Stacks actives détectées"
+      ansible.builtin.debug:
+        msg: "✅ Stacks actives : {{ active_stacks | map(attribute='path') | list }}"
+
+    - name: "STANDARD | Pull images"
+      ansible.builtin.shell: |
+        set -e
+        cd {{ item.path }}
+        {% if item.compose_files is defined %}
+        FARGS="{{ item.compose_files | map('regex_replace', '^', '-f ') | join(' ') }}"
+        {% else %}
+        FARGS=""
+        {% endif %}
+        echo ">>> Pull : {{ item.path }}"
+        docker compose $FARGS pull
+      loop: "{{ active_stacks }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "STANDARD | Stop stacks"
+      ansible.builtin.shell: |
+        set -e
+        cd {{ item.path }}
+        {% if item.compose_files is defined %}
+        FARGS="{{ item.compose_files | map('regex_replace', '^', '-f ') | join(' ') }}"
+        {% else %}
+        FARGS=""
+        {% endif %}
+        echo ">>> Down : {{ item.path }}"
+        docker compose $FARGS down -v
+      loop: "{{ active_stacks }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "STANDARD | Start stacks"
+      ansible.builtin.shell: |
+        set -e
+        cd {{ item.path }}
+        {% if item.compose_files is defined %}
+        FARGS="{{ item.compose_files | map('regex_replace', '^', '-f ') | join(' ') }}"
+        {% else %}
+        FARGS=""
+        {% endif %}
+        {% if item.compose_scale is defined %}
+        SARGS="{{ item.compose_scale | dict2items
+                  | map(attribute='key')
+                  | zip(item.compose_scale | dict2items | map(attribute='value'))
+                  | map('join', '=')
+                  | map('regex_replace', '^', '--scale ')
+                  | join(' ') }}"
+        {% else %}
+        SARGS=""
+        {% endif %}
+        echo ">>> Up : {{ item.path }}"
+        docker compose $FARGS up -d $SARGS
+        sleep {{ item.extra_sleep | default(default_extra_sleep) }}
+      loop: "{{ active_stacks }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    # ════════════════════════════════════════════════════════════
+    # NETTOYAGE FINAL
+    # ════════════════════════════════════════════════════════════
+    - name: Pause avant nettoyage Docker
+      ansible.builtin.pause:
+        seconds: 10
+
+    - name: Nettoyage Docker (images/volumes/réseaux orphelins)
+      ansible.builtin.command: docker system prune --all --force

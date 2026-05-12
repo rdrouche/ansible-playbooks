@@ -1,0 +1,12 @@
+---
+- name: Update ubuntu
+  hosts: ubuntu
+  become: yes
+  become_method: sudo
+  tasks:
+    - name: Update repo and cache
+      apt: update_cache=yes force_apt_get=yes cache_valid_time=3600
+
+    - name: Upgrade package
+      apt:
+        upgrade: yes

@@ -1,0 +1,20 @@
+# Exemple de fichier inventaire
+all:
+  hosts:
+    s-debian-1:
+      ansible_host: 192.168.100.10
+    s-debian-2:
+      ansible_host: 192.168.100.11
+    s-ubuntu-1:
+      ansible_host: 192.168.100.12
+    s-ubuntu-2:
+      ansible_host: 192.168.100.13
+  children:
+    debian_servers:
+      hosts:
+        s-debian-1:
+        s-debian-2:
+    ubuntu_servers:
+      hosts:
+        s-ubuntu-1:
+        s-ubuntu-2:
